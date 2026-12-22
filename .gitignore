@@ -1,17 +1,29 @@
-# Секреты
+# Environment & secrets
 .env
+.env.*
+!.env.example
 
-# Окружение и кеш Python
-venv/
-.venv/
-__pycache__/
-*.pyc
-
-# Результаты прогонов: лог сделок, график, разборы. Скрипты проверок остаются.
+# Market data & generated outputs
+data/csv/*.csv
+data/csv/*.tmp
 temp/*
-!temp/debug_*.py
+!data/csv/.gitkeep
+!temp/.gitkeep
 
-# Для публичного репозитория раскомментируй две строки ниже:
-# котировки Yahoo нельзя распространять, а скрипты проверок — рабочие черновики.
-data/csv/
-temp/
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
