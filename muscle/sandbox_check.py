@@ -1,7 +1,6 @@
-# muscle/sandbox_check.py
 """
-Самопроверка песочницы: python -m muscle.sandbox_check
-Запускать из корня проекта, тем же Python, что и бота (из venv).
+Sandbox self-check: python -m muscle.sandbox_check
+Run from the repository root using the same Python environment as the bot.
 """
 import os
 import sys
@@ -23,48 +22,56 @@ LEAK_SCRIPT = (
 )
 
 
-def _line(ok, text):
-    print(f"  [{'OK' if ok else 'ПЛОХО'}] {text}")
+def _line(ok: bool, text: str) -> None:
+    print(f"  [{'OK' if ok else 'FAIL'}] {text}")
 
 
-def main():
-    print(f"Система: {sys.platform}, Python: {sys.executable}")
+def main() -> None:
+    print(f"Platform: {sys.platform}, Python: {sys.executable}")
     bwrap = sandbox.bwrap_path()
     if bwrap:
         print(f"bubblewrap: {bwrap}")
-    elif os.name == 'nt':
-        print("bubblewrap: нет (Windows) — файлы и сеть закрыты только проверкой кода")
+    elif os.name == "nt":
+        print("bubblewrap: unavailable (Windows) — files/network rely on AST & builtin guards")
     else:
-        print("bubblewrap: НЕ НАЙДЕН — поставь: sudo apt install bubblewrap")
+        print("bubblewrap: NOT FOUND — install with: sudo apt install bubblewrap")
 
     engine.load_data_to_cache()
-    config = {'deposit': 5000, 'risk_pct': 0.01, 'tp_ratio': 3.0}
+    strategy_config = {"deposit": 5000, "risk_pct": 0.01, "tp_ratio": 3.0}
 
-    print("\n1. Нормальная стратегия")
+    print("\n1. Reference strategy execution")
     from brain.prompts import SYSTEM_PROMPT
-    sample = SYSTEM_PROMPT.split('```python\n')[1].split('```')[0]
+
+    sample = SYSTEM_PROMPT.split("```python\n")[1].split("```")[0]
     t0 = time.time()
-    deposit, trades, err = engine._run_in_sandbox(sample, config)
-    _line(err is None, f"посчиталась за {time.time() - t0:.1f} c, сделок: {len(trades or [])}" + (f"\n{err}" if err else ""))
+    _, trades, err, _ = engine._run_in_sandbox(sample, strategy_config)
+    _line(
+        err is None,
+        f"completed in {time.time() - t0:.1f}s, trades: {len(trades or [])}"
+        + (f"\n{err}" if err else ""),
+    )
 
-    print("\n2. Лимит памяти")
+    print("\n2. Memory limit enforcement")
     hog = "def run_strategy(d, c):\n    x = [list(range(10 ** 6)) for i in range(200)]\n    return 0, []"
-    _, _, err = engine._run_in_sandbox(hog, config)
-    _line(bool(err) and 'памяти' in err, err or "стратегия съела память и не была остановлена")
+    _, _, err, _ = engine._run_in_sandbox(hog, strategy_config)
+    _line(
+        bool(err) and "memory" in err.lower(),
+        err or "strategy allocated memory without hitting the limit",
+    )
 
-    print("\n3. Файлы и сеть внутри песочницы (код запускается напрямую, в обход проверки кода)")
+    print("\n3. Filesystem & network isolation (bypasses AST validator directly)")
     if not bwrap:
-        print("  пропущено: без bubblewrap этого слоя нет")
+        print("  skipped: OS isolation layer requires bubblewrap on Linux")
     else:
         script = LEAK_SCRIPT.format(root=sandbox.PROJECT_ROOT)
-        out, err_bytes, code, _ = sandbox.run(b'', cmd=[sys.executable, '-c', script])
-        text = out.decode('utf-8', errors='replace')
+        out, err_bytes, _, _ = sandbox.run(b"", cmd=[sys.executable, "-c", script])
+        text = out.decode("utf-8", errors="replace")
         if not text.strip():
-            _line(False, "пузырь не запустился:\n" + err_bytes.decode('utf-8', errors='replace')[-400:])
+            _line(False, "bubblewrap failed to start:\n" + err_bytes.decode("utf-8", errors="replace")[-400:])
         else:
-            _line('ENV:HIDDEN' in text, ".env не виден" if 'ENV:HIDDEN' in text else ".env ВИДЕН")
-            _line('NET:CLOSED' in text, "сети нет" if 'NET:CLOSED' in text else "сеть ЕСТЬ")
+            _line("ENV:HIDDEN" in text, ".env is hidden" if "ENV:HIDDEN" in text else ".env IS VISIBLE")
+            _line("NET:CLOSED" in text, "network is blocked" if "NET:CLOSED" in text else "network IS OPEN")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
